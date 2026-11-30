@@ -19,18 +19,35 @@ module flatten #(
     output reg [7:0] addr_out                           // Address in flattened vector (0-255)
 );
 
+    localparam SPATIAL_COUNT = IN_WIDTH * IN_HEIGHT;
     localparam CH_IDX_W = $clog2(IN_CHANNELS);
+    localparam SPATIAL_IDX_W = $clog2(SPATIAL_COUNT);
+    localparam WORD_WIDTH = DATA_WIDTH * IN_CHANNELS;
 
-    reg [DATA_WIDTH-1:0] flat_mem [0:OUT_FEATURES-1];
-    
-    reg [3:0] flatten_count;
+    (* ram_style = "distributed" *)
+    reg [WORD_WIDTH-1:0] flat_mem [0:SPATIAL_COUNT-1];
 
+    reg [SPATIAL_IDX_W-1:0] flatten_count;
     reg [7:0] output_counter;
-
     reg flatten_done;
-    
-    integer i;
-    
+
+    wire flat_mem_we;
+    wire [SPATIAL_IDX_W-1:0] read_spatial;
+    wire [CH_IDX_W-1:0] read_channel;
+    wire [WORD_WIDTH-1:0] flat_word;
+    wire [DATA_WIDTH-1:0] data_out_d;
+
+    assign flat_mem_we = !rst && !reload && !flatten_done && valid_in;
+    assign read_spatial = output_counter[CH_IDX_W +: SPATIAL_IDX_W];
+    assign read_channel = output_counter[CH_IDX_W-1:0];
+    assign flat_word = flat_mem[read_spatial];
+    assign data_out_d = flat_word[read_channel*DATA_WIDTH +: DATA_WIDTH];
+
+    always @(posedge clk) begin
+        if (flat_mem_we)
+            flat_mem[flatten_count] <= data_in;
+    end
+
     always @(posedge clk) begin
         if (rst) begin
             flatten_count <= 0;
@@ -47,19 +64,15 @@ module flatten #(
         end else begin
             if (!flatten_done) begin
                 if (valid_in) begin
-                    for(i = 0; i < IN_CHANNELS; i = i + 1) begin
-                        flat_mem[{flatten_count, {CH_IDX_W{1'b0}}} + i[CH_IDX_W-1:0]] <= data_in[((i+1)*DATA_WIDTH)-1 -: DATA_WIDTH];
-                    end
-                    if (flatten_count == 16 - 1) begin
+                    if (flatten_count == SPATIAL_COUNT - 1) begin
                         flatten_done <= 1'b1;
                     end else begin
                         flatten_count <= flatten_count + 1;
                     end
                 end
             end else begin
-                // Once flattened memory is loaded, output all 256 values
                 valid_out <= 1'b1;
-                data_out <= flat_mem[output_counter];
+                data_out <= data_out_d;
                 addr_out <= output_counter;
                 if (output_counter == OUT_FEATURES - 1) begin
                     output_counter <= 0;
