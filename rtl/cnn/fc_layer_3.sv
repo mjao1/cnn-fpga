@@ -24,7 +24,7 @@ module fc_layer_3 #(
 
     localparam NUM_BATCHES = OUT_FEATURES / NUM_PARALLEL;
     localparam MEM_NEURON_W = $clog2(OUT_FEATURES);
-    localparam MEM_INPUT_W  = $clog2(IN_FEATURES);
+    localparam BATCH_IDX_W = (NUM_BATCHES <= 1) ? 1 : $clog2(NUM_BATCHES);
 
     typedef enum logic [3:0] {
         IDLE           = 4'd0,
@@ -69,6 +69,7 @@ module fc_layer_3 #(
 
     logic [DATA_WIDTH-1:0] weight [0:NUM_PARALLEL-1];
     logic [DATA_WIDTH-1:0] bias [0:NUM_PARALLEL-1];
+    logic [NUM_PARALLEL*DATA_WIDTH-1:0] packed_weights;
     logic signed [23:0] acc_scaled;
     logic signed [7:0] acc_sat;
     logic [MEM_NEURON_W-1:0] neuron_idx_base_lo;
@@ -84,25 +85,25 @@ module fc_layer_3 #(
     assign neuron_idx_base_lo = neuron_idx_base_r[MEM_NEURON_W-1:0];
 
     // Weight and bias memories
+    fc3_weight_mem #(
+        .DATA_WIDTH(DATA_WIDTH),
+        .IN_FEATURES(IN_FEATURES),
+        .OUT_FEATURES(OUT_FEATURES),
+        .NUM_PARALLEL(NUM_PARALLEL)
+    ) fc3_weights (
+        .clk(clk_i),
+        .rst(rst_i),
+        .batch_idx(current_batch[BATCH_IDX_W-1:0]),
+        .input_idx(current_input),
+        .weight_out(packed_weights)
+    );
+
     genvar p;
     generate
         for (p = 0; p < NUM_PARALLEL; p = p + 1) begin : par
             wire [MEM_NEURON_W-1:0] mem_neuron_idx;
-            wire [MEM_INPUT_W-1:0] mem_input_idx;
             assign mem_neuron_idx = neuron_idx_base_r[MEM_NEURON_W-1:0] + p[$clog2(NUM_PARALLEL)-1:0];
-            assign mem_input_idx = current_input;
-
-            fc3_weight_mem #(
-                .DATA_WIDTH(DATA_WIDTH),
-                .IN_FEATURES(IN_FEATURES),
-                .OUT_FEATURES(OUT_FEATURES)
-            ) fc3_weights (
-                .clk(clk_i),
-                .rst(rst_i),
-                .neuron_idx(mem_neuron_idx),
-                .input_idx(mem_input_idx),
-                .weight_out(weight[p])
-            );
+            assign weight[p] = packed_weights[p*DATA_WIDTH +: DATA_WIDTH];
 
             fc3_bias_mem #(
                 .DATA_WIDTH(DATA_WIDTH),
