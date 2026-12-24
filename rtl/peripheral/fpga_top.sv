@@ -4,20 +4,23 @@ module fpga_top #(
     parameter int DATA_WIDTH = 8,
     parameter int IMG_WIDTH = 28,
     parameter int IMG_HEIGHT = 28,
-    parameter int NUM_PIXELS = IMG_WIDTH * IMG_HEIGHT
+    parameter int NUM_PIXELS = IMG_WIDTH * IMG_HEIGHT,
+    parameter int unsigned BAUD_DIV = 868
 )(
     input  logic clk,
     input  logic rst,
     input  logic rx,
+    output logic tx,
     output logic [6:0] seg7,
     output logic [7:0] an,
     output logic [3:0] led
 );
 
-    typedef enum logic [1:0] {
+    typedef enum logic [2:0] {
         IDLE,
         LOAD,
         INFERENCE,
+        TX,
         DONE
     } state_t;
 
@@ -45,10 +48,19 @@ module fpga_top #(
     logic frame_ready;
     logic [9:0] ram_raddr;
     logic [DATA_WIDTH-1:0] ram_rdata;
+    logic uart_tx_start;
+    logic uart_tx_busy;
+    logic [7:0] uart_tx_data;
+    logic uart_tx_start_n;
+    logic [7:0] uart_tx_data_n;
+    logic tx_issued;
+    logic tx_issued_n;
+    logic tx_busy_seen;
+    logic tx_busy_seen_n;
 
     uart_image_loader #(
         .IMG_BYTES(NUM_PIXELS),
-        .BAUD_DIV(868)
+        .BAUD_DIV(BAUD_DIV)
     ) u_loader (
         .clk_i(clk),
         .rst_i(rst_sync),
@@ -57,6 +69,17 @@ module fpga_top #(
         .ram_raddr_i(ram_raddr),
         .frame_ready_o(frame_ready),
         .ram_rdata_o(ram_rdata)
+    );
+
+    uart_tx #(
+        .BAUD_DIV(BAUD_DIV)
+    ) u_uart_tx (
+        .clk_i(clk),
+        .rst_i(rst_sync),
+        .data_i(uart_tx_data),
+        .start_i(uart_tx_start),
+        .tx_o(tx),
+        .busy_o(uart_tx_busy)
     );
 
     assign ram_raddr = (state == LOAD) ? pixel_count : 10'd0;
@@ -102,6 +125,10 @@ module fpga_top #(
         pixel_count_n = pixel_count;
         cnn_start_n = 1'b0;
         frame_ack_n = 1'b0;
+        uart_tx_start_n = 1'b0;
+        uart_tx_data_n = uart_tx_data;
+        tx_issued_n = tx_issued;
+        tx_busy_seen_n = tx_busy_seen;
 
         case (state)
             IDLE: begin
@@ -126,6 +153,22 @@ module fpga_top #(
 
             INFERENCE: begin
                 if (done) begin
+                    uart_tx_data_n = 8'h30 + {4'd0, pred_digit};
+                    tx_issued_n = 1'b0;
+                    tx_busy_seen_n = 1'b0;
+                    state_n = TX;
+                end
+            end
+
+            TX: begin
+                if (!tx_issued && !uart_tx_busy) begin
+                    uart_tx_start_n = 1'b1;
+                    tx_issued_n = 1'b1;
+                end
+                if (uart_tx_busy) begin
+                    tx_busy_seen_n = 1'b1;
+                end
+                if (tx_issued && tx_busy_seen && !uart_tx_busy) begin
                     state_n = DONE;
                 end
             end
@@ -145,6 +188,7 @@ module fpga_top #(
             IDLE:      led = 4'b0001;
             LOAD:      led = 4'b0010;
             INFERENCE: led = 4'b0100;
+            TX:        led = 4'b0100;
             DONE:      led = 4'b1000;
             default:   led = 4'b0000;
         endcase
@@ -166,6 +210,10 @@ module fpga_top #(
             pixel_col <= '0;
             cnn_start <= 1'b0;
             frame_ack <= 1'b0;
+            uart_tx_start <= 1'b0;
+            uart_tx_data <= 8'd0;
+            tx_issued <= 1'b0;
+            tx_busy_seen <= 1'b0;
         end else begin
             state <= state_n;
             pixel_valid <= pixel_valid_n;
@@ -174,6 +222,10 @@ module fpga_top #(
             pixel_count <= pixel_count_n;
             cnn_start <= cnn_start_n;
             frame_ack <= frame_ack_n;
+            uart_tx_start <= uart_tx_start_n;
+            uart_tx_data <= uart_tx_data_n;
+            tx_issued <= tx_issued_n;
+            tx_busy_seen <= tx_busy_seen_n;
             if (pixel_valid_n) begin
                 pixel_data <= ram_rdata;
             end

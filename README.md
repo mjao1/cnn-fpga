@@ -38,7 +38,7 @@ The implementation follows the LeNet-5 architecture:
 
 ## FPGA demo (Nexys A7-100T, `xc7a100tcsg324-1`)
 
-Live inference: Draw a digit, send it over the board’s USB-UART bridge, and read the classification on the FPGA 7-segment display.
+Live inference: Draw a digit, send it over the board’s USB-UART bridge, and read the classification in the Python GUI and on the FPGA 7-segment display.
 
 <p align="center">
   <img src="assets/cnn-fpga-image-sender-5.png" height="400" alt="Python Image Sender"> <img src="assets/cnn-fpga-result-display-5.png" height="400" alt="FPGA Result Display">
@@ -58,7 +58,7 @@ Live inference: Draw a digit, send it over the board’s USB-UART bridge, and re
 5. Draw a digit on the 28×28 grid
 6. Press **Send**
 
-Once the TX LED turns off, inference begins and the predicted class displays on the board’s 7-segment display.
+Once the TX LED turns off, inference begins. The FPGA returns the predicted digit over UART as ASCII `'0'`–`'9'`, the GUI shows `Predicted Digit: <digit>`, and the same class displays on the board’s 7-segment display.
 
 ## Project Structure
 
@@ -96,9 +96,10 @@ cnn-fpga/
 
 ### Peripheral Components
 
-- **fpga_top**: Board top level (Nexys A7-100T) with primary clock IBUF, reset/start synchronizers, wraps `cnn_top` with `uart_image_loader`, FSM feeds one frame per inference, LED state encoding, and 7-segment drive
+- **fpga_top**: Board top level (Nexys A7-100T) with primary clock IBUF, reset/start synchronizers, wraps `cnn_top` with `uart_image_loader` and `uart_tx`, FSM feeds one frame per inference, transmits the predicted digit over UART TX, LED state encoding, and 7-segment drive
 - **hex7seg**: Hex digit (0–F) to 7-segment segment lines (CA–CG)
 - **uart_rx**: 8N1 UART receiver with parameterized baud divider, byte `valid` pulse per character
+- **uart_tx**: 8N1 UART transmitter with parameterized baud divider, `start`/`busy` handshake
 - **uart_image_loader**: Wraps `uart_rx`and stores `IMG_BYTES` (784) into on-chip RAM, asserts `frame_ready` when full
 
 ### Weight Management
@@ -191,6 +192,18 @@ iverilog -g2012 -o sim/cnn/tb_fc_layer_3.vvp sim/cnn/tb_fc_layer_3.v rtl/cnn/*.v
 
 # fc_layers
 iverilog -g2012 -o sim/cnn/tb_fc_layers.vvp sim/cnn/tb_fc_layers.v rtl/cnn/*.v rtl/cnn/*.sv && vvp sim/cnn/tb_fc_layers.vvp
+
+# uart_rx
+iverilog -g2012 -o sim/peripheral/tb_uart_rx.vvp sim/peripheral/tb_uart_rx.sv rtl/cnn/*.v rtl/cnn/*.sv rtl/peripheral/*.v rtl/peripheral/*.sv && vvp sim/peripheral/tb_uart_rx.vvp
+
+# uart_tx
+iverilog -g2012 -o sim/peripheral/tb_uart_tx.vvp sim/peripheral/tb_uart_tx.sv rtl/cnn/*.v rtl/cnn/*.sv rtl/peripheral/*.v rtl/peripheral/*.sv && vvp sim/peripheral/tb_uart_tx.vvp
+
+# uart_image_loader
+iverilog -g2012 -o sim/peripheral/tb_uart_image_loader.vvp sim/peripheral/tb_uart_image_loader.sv rtl/cnn/*.v rtl/cnn/*.sv rtl/peripheral/*.v rtl/peripheral/*.sv && vvp sim/peripheral/tb_uart_image_loader.vvp
+
+# fpga_top UART digit report
+iverilog -g2012 -o sim/peripheral/tb_fpga_top_uart.vvp sim/peripheral/tb_fpga_top_uart.sv rtl/cnn/*.v rtl/cnn/*.sv rtl/peripheral/*.v rtl/peripheral/*.sv && vvp sim/peripheral/tb_fpga_top_uart.vvp
 ```
 
 ### Accuracy test
