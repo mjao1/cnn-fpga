@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import math
+import queue
 import sys
+import threading
 import time
 
 import numpy as np
@@ -22,12 +24,23 @@ CELL_PX = 14
 BRUSH_SIGMA = 0.4
 BRUSH_FADE_MULTIPLIER = 2.5
 MAC_SEND_DELAY_S = 0.0001
+RESULT_TIMEOUT_S = 10.0
+PRED_DIGIT_IDLE = "Predicted Digit:"
 
 
 def quantize_to_uart_bytes(image: np.ndarray) -> bytes:
     g = np.clip(image.astype(np.float32), 0.0, 255.0) / 255.0
     q = np.clip(np.round(g * 127.0), 0, 127).astype(np.uint8)
     return q.reshape(-1, order="C").tobytes()
+
+
+def decode_pred_digit(payload: bytes) -> int:
+    if len(payload) != 1:
+        raise ValueError(f"expected 1 UART byte, got {len(payload)}")
+    value = payload[0]
+    if ord("0") <= value <= ord("9"):
+        return value - ord("0")
+    raise ValueError(f"unexpected UART digit byte {value:#04x}")
 
 
 def _dist_sq_point_segment(
@@ -55,7 +68,7 @@ def _dist_sq_point_segment(
     return dx * dx + dy * dy
 
 
-def send_frame(port: str, baud: int, payload: bytes) -> None:
+def send_frame_and_read_digit(port: str, baud: int, payload: bytes) -> int:
     if len(payload) != GRID * GRID:
         raise ValueError(f"expected {GRID * GRID} bytes, got {len(payload)}")
     ser_kwargs = {}
@@ -65,7 +78,7 @@ def send_frame(port: str, baud: int, payload: bytes) -> None:
             "rtscts": False,
             "dsrdtr": False,
         }
-    with serial.Serial(port, baud, timeout=2.0, **ser_kwargs) as ser:
+    with serial.Serial(port, baud, timeout=RESULT_TIMEOUT_S, **ser_kwargs) as ser:
         if sys.platform == "darwin":
             ser.setDTR(False)
             ser.setRTS(False)
@@ -78,6 +91,10 @@ def send_frame(port: str, baud: int, payload: bytes) -> None:
         else:
             ser.write(payload)
         ser.flush()
+        response = ser.read(1)
+        if not response:
+            raise TimeoutError("timed out waiting for predicted digit from FPGA")
+        return decode_pred_digit(response)
 
 
 def run_gui(port_hint: str = "") -> None:
@@ -91,6 +108,8 @@ def run_gui(port_hint: str = "") -> None:
             self.grid = np.zeros((GRID, GRID), dtype=np.float32)
             self._prev: tuple[int, int] | None = None
             self._brush_sigma = BRUSH_SIGMA
+            self._busy = False
+            self._ui_queue: queue.Queue[tuple[str, object]] = queue.Queue()
 
             root.title("cnn-fpga UART image sender")
             head = ttk.Frame(root, padding=8)
@@ -123,7 +142,11 @@ def run_gui(port_hint: str = "") -> None:
             btns = ttk.Frame(root, padding=8)
             btns.pack(fill=tk.X)
             ttk.Button(btns, text="Clear", command=self._clear).pack(side=tk.LEFT, padx=4)
-            ttk.Button(btns, text="Send", command=self._send).pack(side=tk.LEFT, padx=4)
+            self.send_btn = ttk.Button(btns, text="Send", command=self._send)
+            self.send_btn.pack(side=tk.LEFT, padx=4)
+            self.pred_var = tk.StringVar(value=PRED_DIGIT_IDLE)
+            ttk.Label(btns, textvariable=self.pred_var).pack(side=tk.LEFT, padx=8)
+            self.root.after(50, self._poll_ui)
 
         def _refresh_ports(self) -> None:
             ports = [p.device for p in serial.tools.list_ports.comports()]
@@ -186,18 +209,56 @@ def run_gui(port_hint: str = "") -> None:
                 for c in range(GRID):
                     self.canvas.itemconfig(self.rects[r][c], fill="black", outline="#222")
 
+        def _set_busy(self, busy: bool) -> None:
+            self._busy = busy
+            if busy:
+                self.send_btn.state(["disabled"])
+            else:
+                self.send_btn.state(["!disabled"])
+
         def _send(self) -> None:
+            if self._busy:
+                return
             port = self.port_var.get().strip()
             if not port:
                 messagebox.showwarning("Serial", "Set a COM port.")
                 return
             payload = quantize_to_uart_bytes(self.grid)
+            self.pred_var.set(PRED_DIGIT_IDLE)
+            self._set_busy(True)
+            worker = threading.Thread(
+                target=self._send_worker, args=(port, payload), daemon=True
+            )
+            worker.start()
+
+        def _poll_ui(self) -> None:
             try:
-                send_frame(port, self.baud, payload)
-            except serial.SerialException as e:
-                messagebox.showerror("Serial", str(e))
-            except OSError as e:
-                messagebox.showerror("Serial", str(e))
+                while True:
+                    kind, payload = self._ui_queue.get_nowait()
+                    if kind == "ok":
+                        self._on_send_ok(int(payload))
+                    else:
+                        self._on_send_error(payload)
+            except queue.Empty:
+                pass
+            self.root.after(50, self._poll_ui)
+
+        def _send_worker(self, port: str, payload: bytes) -> None:
+            try:
+                digit = send_frame_and_read_digit(port, self.baud, payload)
+            except (serial.SerialException, OSError, TimeoutError, ValueError) as e:
+                self._ui_queue.put(("err", e))
+            else:
+                self._ui_queue.put(("ok", digit))
+
+        def _on_send_ok(self, digit: int) -> None:
+            self.pred_var.set(f"Predicted Digit: {digit}")
+            self._set_busy(False)
+
+        def _on_send_error(self, err: BaseException) -> None:
+            self.pred_var.set(PRED_DIGIT_IDLE)
+            self._set_busy(False)
+            messagebox.showerror("Serial", str(err))
 
     root = tk.Tk()
     DrawApp(root, port_hint)
