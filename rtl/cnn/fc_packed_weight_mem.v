@@ -1,4 +1,5 @@
 // Packed FC weight ROM: one word holds every parallel neuron weight for a batch/input
+(* keep_hierarchy = "yes" *)
 module fc_packed_weight_mem #(
     parameter DATA_WIDTH = 8,
     parameter IN_FEATURES = 256,
