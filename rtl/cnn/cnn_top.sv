@@ -26,7 +26,6 @@ module cnn_top #(
         IDLE          = 5'd0,
         LOAD_IMAGE    = 5'd1,
         CONV1         = 5'd2,
-        CONV2         = 5'd4,
         FLATTEN       = 5'd5,
         FC_LAYERS     = 5'd6,
         FIND_MAX      = 5'd7,
@@ -60,19 +59,10 @@ module cnn_top #(
     logic [DATA_WIDTH*6-1:0] pool1_data_out;
     logic [8:0] pool1_x_out, pool1_y_out;
 
-    logic [DATA_WIDTH-1:0] pool1_buffer [0:5][0:11][0:11];
-    logic [DATA_WIDTH*6-1:0] pool1_buffer_data;
-    logic [7:0] pool1_buffer_count;
-    logic pool1_buffer_complete;
-    logic [7:0] conv2_feed_x, conv2_feed_y;
-    logic conv2_feed_valid;
-
     // Conv layer 2 signals
     logic conv2_valid_out;
     logic [DATA_WIDTH*16-1:0] conv2_data_out;
     logic [7:0] conv2_x_out, conv2_y_out;
-    logic conv2_ready;  // Indicates conv_layer_2 weight loading complete
-    logic conv2_busy;
 
     // Pool layer 2 signals
     logic pool2_valid_out;
@@ -120,10 +110,6 @@ module cnn_top #(
     logic [3:0] fc_count_n;
     logic conv1_valid_in_n;
     logic [8:0] conv1_x_in_n, conv1_y_in_n;
-    logic [7:0] pool1_buffer_count_n;
-    logic pool1_buffer_complete_n;
-    logic [7:0] conv2_feed_x_n, conv2_feed_y_n;
-    logic conv2_feed_valid_n;
     logic [4:0] pool2_valid_count_n;
     logic pool2_complete_n;
     logic flatten_complete_n;
@@ -146,16 +132,6 @@ module cnn_top #(
         conv1_data_out_5, conv1_data_out_4, conv1_data_out_3,
         conv1_data_out_2, conv1_data_out_1, conv1_data_out_0
     };
-
-    // Data packing from pool1_buffer for conv2 input
-    always_comb begin
-        pool1_buffer_data[7:0]   = pool1_buffer[0][conv2_feed_y][conv2_feed_x];
-        pool1_buffer_data[15:8]  = pool1_buffer[1][conv2_feed_y][conv2_feed_x];
-        pool1_buffer_data[23:16] = pool1_buffer[2][conv2_feed_y][conv2_feed_x];
-        pool1_buffer_data[31:24] = pool1_buffer[3][conv2_feed_y][conv2_feed_x];
-        pool1_buffer_data[39:32] = pool1_buffer[4][conv2_feed_y][conv2_feed_x];
-        pool1_buffer_data[47:40] = pool1_buffer[5][conv2_feed_y][conv2_feed_x];
-    end
 
     assign pool2_valid_in = conv2_valid_out;
     assign flatten_reload = ((state == IDLE) || (state == DONE)) && start_i;
@@ -222,16 +198,16 @@ module cnn_top #(
     ) conv2 (
         .clk_i(clk_i),
         .rst_i(rst_i),
-        .valid_i(conv2_feed_valid),
-        .data_i(pool1_buffer_data),
-        .x_i(conv2_feed_x),
-        .y_i(conv2_feed_y),
+        .valid_i(pool1_valid_out),
+        .data_i(pool1_data_out),
+        .x_i(pool1_x_out[7:0]),
+        .y_i(pool1_y_out[7:0]),
         .valid_o(conv2_valid_out),
         .data_o(conv2_data_out),
         .x_o(conv2_x_out),
         .y_o(conv2_y_out),
-        .ready_o(conv2_ready),
-        .busy_o(conv2_busy)
+        .ready_o(),
+        .busy_o()
     );
 
     // Pool Layer 2 (16x8x8 to 16x4x4)
@@ -306,11 +282,6 @@ module cnn_top #(
         conv1_valid_in_n = 1'b0;
         conv1_x_in_n = conv1_x_in;
         conv1_y_in_n = conv1_y_in;
-        pool1_buffer_count_n = pool1_buffer_count;
-        pool1_buffer_complete_n = pool1_buffer_complete;
-        conv2_feed_x_n = conv2_feed_x;
-        conv2_feed_y_n = conv2_feed_y;
-        conv2_feed_valid_n = 1'b0;
         pool2_valid_count_n = pool2_valid_count;
         pool2_complete_n = pool2_complete;
         flatten_complete_n = flatten_complete;
@@ -328,15 +299,11 @@ module cnn_top #(
         img_wr_col_n = img_wr_col;
         img_wr_data_n = img_wr_data;
 
-        // Always capture pool1 outputs when valid
-        if (pool1_valid_out && !pool1_buffer_complete) begin
-            pool1_buffer_count_n = pool1_buffer_count + 8'd1;
-            if (pool1_buffer_count == 8'd143) begin
-                pool1_buffer_complete_n = 1'b1;
-            end
+        // Always capture conv2/pool2 outputs when valid
+        if (conv2_valid_out && conv2_count < 6'd63) begin
+            conv2_count_n = conv2_count + 6'd1;
         end
 
-        // Always capture pool2 outputs when valid
         if (pool2_valid_out && !pool2_complete) begin
             pool2_valid_count_n = pool2_valid_count + 5'd1;
             if (pool2_valid_count == 5'd15) begin
@@ -351,15 +318,11 @@ module cnn_top #(
                     state_n = LOAD_IMAGE;
                     pixel_count_n = 10'd0;
                     img_wr_pending_n = 1'b0;
-                    pool1_buffer_complete_n = 1'b0;
-                    pool1_buffer_count_n = 8'd0;
                     pool2_complete_n = 1'b0;
                     pool2_valid_count_n = 5'd0;
                     flatten_complete_n = 1'b0;
                     fc_count_n = 4'd0;
                     conv2_count_n = 6'd0;
-                    conv2_feed_x_n = 8'd0;
-                    conv2_feed_y_n = 8'd0;
                 end
             end
 
@@ -399,34 +362,6 @@ module cnn_top #(
                     if (conv1_valid_in && conv1_busy) begin
                         conv1_valid_in_n = conv1_valid_in;
                     end
-                    if (pool1_buffer_complete && conv2_ready) begin
-                        conv2_count_n = 6'd0;
-                        conv2_feed_x_n = 8'd0;
-                        conv2_feed_y_n = 8'd0;
-                        state_n = CONV2;
-                    end
-                end
-            end
-
-            CONV2: begin
-                // Advance read pointer when conv2 accepts, hold if busy
-                if (conv2_feed_valid && !conv2_busy) begin
-                    if (conv2_feed_x == 8'd11) begin
-                        conv2_feed_x_n = 8'd0;
-                        conv2_feed_y_n = conv2_feed_y + 8'd1;
-                    end else begin
-                        conv2_feed_x_n = conv2_feed_x + 8'd1;
-                    end
-                end else if (!conv2_busy && conv2_feed_y < 8'd12 && conv2_feed_x < 8'd12) begin
-                    conv2_feed_valid_n = 1'b1;
-                end else begin
-                    if (conv2_feed_valid && conv2_busy) begin
-                        conv2_feed_valid_n = conv2_feed_valid;
-                    end
-                end
-
-                if (conv2_valid_out && conv2_count < 6'd63) begin
-                    conv2_count_n = conv2_count + 6'd1;
                 end
 
                 if (conv2_count >= 6'd63 && pool2_complete) begin
@@ -473,15 +408,11 @@ module cnn_top #(
                     state_n = LOAD_IMAGE;
                     pixel_count_n = 10'd0;
                     img_wr_pending_n = 1'b0;
-                    pool1_buffer_complete_n = 1'b0;
-                    pool1_buffer_count_n = 8'd0;
                     pool2_complete_n = 1'b0;
                     pool2_valid_count_n = 5'd0;
                     flatten_complete_n = 1'b0;
                     fc_count_n = 4'd0;
                     conv2_count_n = 6'd0;
-                    conv2_feed_x_n = 8'd0;
-                    conv2_feed_y_n = 8'd0;
                     done_o_n = 1'b0;
                 end else begin
                     done_o_n = 1'b1;
@@ -513,11 +444,6 @@ module cnn_top #(
             max_scan_idx <= 4'd0;
             max_scan_class_idx <= 4'd0;
             max_scan_val <= '0;
-            pool1_buffer_count <= 8'd0;
-            pool1_buffer_complete <= 1'b0;
-            conv2_feed_x <= 8'd0;
-            conv2_feed_y <= 8'd0;
-            conv2_feed_valid <= 1'b0;
             pool2_complete <= 1'b0;
             conv1_rd_x <= 5'd0;
             conv1_rd_y <= 5'd0;
@@ -535,14 +461,6 @@ module cnn_top #(
             for (int i = 0; i < NUM_CLASSES; i++) begin
                 class_scores[i] <= 8'd0;
             end
-
-            for (int i = 0; i < 6; i++) begin
-                for (int j = 0; j < 12; j++) begin
-                    for (int k = 0; k < 12; k++) begin
-                        pool1_buffer[i][j][k] <= 8'd0;
-                    end
-                end
-            end
         end else begin
             state <= state_n;
             pixel_count <= pixel_count_n;
@@ -553,11 +471,6 @@ module cnn_top #(
             conv1_valid_in <= conv1_valid_in_n;
             conv1_x_in <= conv1_x_in_n;
             conv1_y_in <= conv1_y_in_n;
-            pool1_buffer_count <= pool1_buffer_count_n;
-            pool1_buffer_complete <= pool1_buffer_complete_n;
-            conv2_feed_x <= conv2_feed_x_n;
-            conv2_feed_y <= conv2_feed_y_n;
-            conv2_feed_valid <= conv2_feed_valid_n;
             pool2_valid_count <= pool2_valid_count_n;
             pool2_complete <= pool2_complete_n;
             flatten_complete <= flatten_complete_n;
@@ -583,16 +496,6 @@ module cnn_top #(
             // Conv1 pixel fetch from image buffer
             if ((state == CONV1) && !conv1_busy && (conv1_rd_y < IMG_HEIGHT) && (conv1_rd_x < IMG_WIDTH)) begin
                 conv1_data_in <= image_buffer[conv1_rd_y][conv1_rd_x];
-            end
-
-            // Pool1 output capture into buffer
-            if (pool1_valid_out && !pool1_buffer_complete) begin
-                pool1_buffer[0][pool1_y_out][pool1_x_out] <= pool1_data_out[7:0];
-                pool1_buffer[1][pool1_y_out][pool1_x_out] <= pool1_data_out[15:8];
-                pool1_buffer[2][pool1_y_out][pool1_x_out] <= pool1_data_out[23:16];
-                pool1_buffer[3][pool1_y_out][pool1_x_out] <= pool1_data_out[31:24];
-                pool1_buffer[4][pool1_y_out][pool1_x_out] <= pool1_data_out[39:32];
-                pool1_buffer[5][pool1_y_out][pool1_x_out] <= pool1_data_out[47:40];
             end
 
             // Sequential argmax over class_scores
