@@ -114,30 +114,30 @@ cnn-fpga/
 
 | Resource | Utilization | Available | Utilization % |
 | -------- | ----------- | --------- | ------------- |
-| LUT      | 34775       | 63400     | 54.85         |
+| LUT      | 34388       | 63400     | 54.24         |
 | LUTRAM   | 722         | 19000     | 3.80          |
-| FF       | 59595       | 126800    | 47.00         |
-| BRAM     | 124.50      | 135       | 92.22         |
+| FF       | 59560       | 126800    | 46.97         |
+| BRAM     | 15.00       | 135       | 11.11         |
 | DSP      | 166         | 240       | 69.17         |
-| IO       | 22          | 210       | 10.48         |
+| IO       | 23          | 210       | 10.95         |
 | BUFG     | 2           | 32        | 6.25          |
 
 ### Timing (100 MHz clk)
 
 | Metric            | Setup          | Hold           |
 | ----------------- | -------------- | -------------- |
-| Worst slack       | 0.048 ns (WNS) | 0.027 ns (WHS) |
+| Worst slack       | 0.179 ns (WNS) | 0.022 ns (WHS) |
 | Total slack       | 0 ns (TNS)     | 0 ns (THS)     |
 | Failing endpoints | 0              | 0              |
-| Total endpoints   | 181138         | 181138         |
+| Total endpoints   | 178990         | 178990         |
 
 ### Power
 
 | Metric               | Value            |
 | -------------------- | ---------------- |
-| Total on-chip power  | 0.954 W          |
-| Junction temperature | 29.4 °C          |
-| Thermal margin       | 55.6 °C (12.1 W) |
+| Total on-chip power  | 0.710 W          |
+| Junction temperature | 28.2 °C          |
+| Thermal margin       | 56.8 °C (12.4 W) |
 | Effective θJA        | 4.6 °C/W         |
 
 ## Simulation

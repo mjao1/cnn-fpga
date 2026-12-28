@@ -1,4 +1,5 @@
 // Packed FC weight ROM: one word holds every parallel neuron weight for a batch/input
+(* keep_hierarchy = "yes" *)
 module fc_packed_weight_mem #(
     parameter DATA_WIDTH = 8,
     parameter IN_FEATURES = 256,
@@ -26,7 +27,7 @@ module fc_packed_weight_mem #(
     assign read_addr = batch_idx * IN_FEATURES + input_idx;
 
     reg [DATA_WIDTH-1:0] src_mem [0:SRC_DEPTH-1];
-    reg [WORD_WIDTH-1:0] mem [0:DEPTH-1];
+    (* rom_style = "block" *) reg [WORD_WIDTH-1:0] mem [0:DEPTH-1];
     reg [WORD_WIDTH-1:0] data_out;
 
     integer batch;
@@ -59,7 +60,11 @@ module fc_packed_weight_mem #(
     end
 
     always @(posedge clk) begin
-        data_out <= rst ? {WORD_WIDTH{1'b0}} : mem[read_addr];
+        if (rst) begin
+            data_out <= {WORD_WIDTH{1'b0}};
+        end else begin
+            data_out <= mem[read_addr];
+        end
     end
 
     assign weight_out = data_out;
