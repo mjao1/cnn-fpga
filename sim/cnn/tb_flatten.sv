@@ -32,14 +32,14 @@ module tb_flatten;
         .DATA_WIDTH(DATA_WIDTH),
         .OUT_FEATURES(OUT_FEATURES)
     ) dut (
-        .clk(clk),
-        .rst(rst),
-        .reload(reload),
-        .valid_in(valid_in),
-        .data_in(data_in),
-        .valid_out(valid_out),
-        .data_out(data_out),
-        .addr_out(addr_out)
+        .clk_i(clk),
+        .rst_i(rst),
+        .reload_i(reload),
+        .valid_i(valid_in),
+        .data_i(data_in),
+        .valid_o(valid_out),
+        .data_o(data_out),
+        .addr_o(addr_out)
     );
 
     initial begin
