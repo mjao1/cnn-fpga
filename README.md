@@ -114,9 +114,9 @@ cnn-fpga/
 
 | Resource | Utilization | Available | Utilization % |
 | -------- | ----------- | --------- | ------------- |
-| LUT      | 34388       | 63400     | 54.24         |
+| LUT      | 32218       | 63400     | 50.82         |
 | LUTRAM   | 722         | 19000     | 3.80          |
-| FF       | 59560       | 126800    | 46.97         |
+| FF       | 52445       | 126800    | 41.36         |
 | BRAM     | 15          | 135       | 11.11         |
 | DSP      | 166         | 240       | 69.17         |
 | IO       | 23          | 210       | 10.95         |
@@ -126,16 +126,16 @@ cnn-fpga/
 
 | Metric            | Setup          | Hold           |
 | ----------------- | -------------- | -------------- |
-| Worst slack       | 0.179 ns (WNS) | 0.022 ns (WHS) |
+| Worst slack       | 0.017 ns (WNS) | 0.024 ns (WHS) |
 | Total slack       | 0 ns (TNS)     | 0 ns (THS)     |
 | Failing endpoints | 0              | 0              |
-| Total endpoints   | 178990         | 178990         |
+| Total endpoints   | 157676         | 157676         |
 
 ### Power
 
 | Metric               | Value            |
 | -------------------- | ---------------- |
-| Total on-chip power  | 0.710 W          |
+| Total on-chip power  | 0.711 W          |
 | Junction temperature | 28.2 °C          |
 | Thermal margin       | 56.8 °C (12.4 W) |
 | Effective θJA        | 4.6 °C/W         |

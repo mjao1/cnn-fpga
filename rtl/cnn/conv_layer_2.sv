@@ -523,4 +523,15 @@ module conv_layer_2 #(
         end
     end
 
+`ifndef SYNTHESIS
+    always @(posedge clk_i) begin
+        if (!rst_i && valid_i && serial_busy) begin
+            $fatal(1, "conv_layer_2: valid_i while serial_busy");
+        end
+        if (!rst_i && window_form && !ready_o) begin
+            $fatal(1, "conv_layer_2: window formed before weights loaded");
+        end
+    end
+`endif
+
 endmodule
