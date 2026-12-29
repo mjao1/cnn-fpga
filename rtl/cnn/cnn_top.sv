@@ -263,14 +263,14 @@ module cnn_top #(
         .DATA_WIDTH(DATA_WIDTH),
         .OUT_FEATURES(256)
     ) flatten_inst (
-        .clk(clk_i),
-        .rst(rst_i),
-        .reload(flatten_reload),
-        .valid_in(pool2_valid_out),
-        .data_in(pool2_data_out),
-        .valid_out(flatten_valid_out),
-        .data_out(flatten_data_out),
-        .addr_out(flatten_addr_out)
+        .clk_i(clk_i),
+        .rst_i(rst_i),
+        .reload_i(flatten_reload),
+        .valid_i(pool2_valid_out),
+        .data_i(pool2_data_out),
+        .valid_o(flatten_valid_out),
+        .data_o(flatten_data_out),
+        .addr_o(flatten_addr_out)
     );
 
     // FC Layers (256 to 120 to 84 to 10)
