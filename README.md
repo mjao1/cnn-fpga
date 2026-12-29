@@ -7,6 +7,9 @@ A LeNet-5 Convolutional Neural Network (CNN) hardware accelerator designed in sy
 https://github.com/user-attachments/assets/3c0c750f-9bce-46e3-af59-f68ef038106b
 
 <p align="center">
+  <img src="assets/cnn-fpga-diagram.png" width="100%" alt="RTL Block Diagram">
+</p>
+<p align="center">
   <img src="assets/lenet5-diagram.png" width="100%" alt="LeNet-5 Architecture">
 </p>
 <p align="center">
