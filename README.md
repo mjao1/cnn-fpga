@@ -12,6 +12,9 @@ https://github.com/user-attachments/assets/3c0c750f-9bce-46e3-af59-f68ef038106b
 <p align="center">
   <img src="./python/plots/predictions.png" width="100%" alt="MNIST Recognition">
 </p>
+<p align="center">
+  <img src="assets/cnn-fpga-block-diagram.png" width="100%" alt="RTL Block Diagram">
+</p>
 
 ## Architecture Overview
 
